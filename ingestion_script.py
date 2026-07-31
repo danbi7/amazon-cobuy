@@ -1,12 +1,25 @@
+"""
+Load cleaned product/category and customer/review CSVs into Neo4j
+Expects:
+    products_categories_clean.csv  -- output of src/parse_amazon_categories.py
+    customer.csv                   -- flattened customer/review records
+
+Connection settings are read from environment variables so this script can share config with app.py, cobuy.py, etc
+"""
+
 import os
+import sys
 import pandas as pd
-from pymongo import MongoClient
 from neo4j import GraphDatabase
 
-# Config
-MONGO_URI = "mongodb://localhost:27017,localhost:27018,localhost:27019/?replicaSet=rs0"
-NEO4J_URI = "bolt://localhost:7687"
-NEO4J_AUTH = ("neo4j", "neo4jpassword")
+NEO4J_URI = os.getenv("NEO4J_URI", "bolt://localhost:7687")
+NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD", "neo4jpassword")
+
+PRODUCTS_CSV = os.getenv("PRODUCTS_CSV", "products_categories_clean.csv")
+CUSTOMERS_CSV = os.getenv("CUSTOMERS_CSV", "customer.csv")
+
+CHUNK_SIZE = int(os.getenv("INGEST_CHUNK_SIZE", "5000"))
 
 def ingest_products(driver, records):
     if not records: return
@@ -15,9 +28,10 @@ def ingest_products(driver, records):
     UNWIND $batch AS row
     MERGE (p:Product {asin: row.asin})
     SET p.group = row.group
-    
+
     WITH p, row
     WHERE row.cat_top2_clean IS NOT NULL
+      AND NOT toString(row.cat_top2_clean) IN ['NaN', 'nan', '']
     MERGE (c:Category {name: row.cat_top2_clean})
     MERGE (p)-[:HAS_CATEGORY]->(c)
     """
@@ -47,41 +61,49 @@ def ingest_reviews(driver, records):
 def main():
     print("Connecting...")
     try:
-        mongo = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
-        neo4j = GraphDatabase.driver(NEO4J_URI, auth=NEO4J_AUTH)
+        neo4j = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
         neo4j.verify_connectivity()
     except Exception as e:
         print(f"Connection error: {e}")
-        return
+        sys.exit(1)
 
-    # Products
-    if os.path.exists("products_categories_clean.csv"):
-        print("\nIngesting Products...")
-        for chunk in pd.read_csv("products_categories_clean.csv", encoding='latin1', chunksize=5000):
-            chunk['asin'] = chunk['asin'].astype(str)
-            chunk['cat_top2_clean'] = chunk['cat_top2_clean'].where(pd.notna(chunk['cat_top2_clean']), None)
-            chunk['group'] = chunk['group'].where(pd.notna(chunk['group']), None)
-            
-            ingest_products(neo4j, chunk.to_dict('records'))
-    else:
-        print("Skipping products (file not found)")
+    try:
+        # Products
+        if os.path.exists(PRODUCTS_CSV):
+            print("\nIngesting Products...")
+            for chunk in pd.read_csv(PRODUCTS_CSV, encoding='latin1', chunksize=CHUNK_SIZE):
+                chunk['asin'] = chunk['asin'].astype(str)
+                chunk['cat_top2_clean'] = chunk['cat_top2_clean'].astype(object)
+                chunk['cat_top2_clean'] = chunk['cat_top2_clean'].apply(
+                    lambda x: None if pd.isna(x) or str(x).strip().lower() in ('', 'nan', 'none') else x
+                )
 
-    # Reviews
-    if os.path.exists("customer.csv"):
-        print("\nIngesting Reviews...")
-        for chunk in pd.read_csv("customer.csv", encoding='latin1', chunksize=5000):
-            chunk['asin'] = chunk['asin'].astype(str)
-            chunk['customer_id'] = chunk['customer_id'].astype(str)
-            
-            for col in ['rating', 'votes', 'helpful']:
-                chunk[col] = chunk[col].fillna(0)
-            
-            ingest_reviews(neo4j, chunk.to_dict('records'))
-    else:
-        print("Skipping reviews (file not found)")
+                chunk['group'] = chunk['group'].astype(object)
+                chunk['group'] = chunk['group'].apply(
+                    lambda x: None if pd.isna(x) or str(x).strip().lower() in ('', 'nan', 'none') else x
+                )
 
-    neo4j.close()
-    mongo.close()
+                ingest_products(neo4j, chunk.to_dict('records'))
+        else:
+            print("Skipping products (file not found)")
+
+        # Reviews
+        if os.path.exists(CUSTOMERS_CSV):
+            print("\nIngesting Reviews...")
+            for chunk in pd.read_csv(CUSTOMERS_CSV, encoding='latin1', chunksize=CHUNK_SIZE):
+                chunk['asin'] = chunk['asin'].astype(str)
+                chunk['customer_id'] = chunk['customer_id'].astype(str)
+                
+                for col in ['rating', 'votes', 'helpful']:
+                    chunk[col] = chunk[col].fillna(0)
+                
+                ingest_reviews(neo4j, chunk.to_dict('records'))
+        else:
+            print("Skipping reviews (file not found)")
+
+    finally:
+        neo4j.close()
+
     print("\nDone.")
 
 if __name__ == "__main__":
