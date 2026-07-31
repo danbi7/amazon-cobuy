@@ -1,0 +1,16 @@
+# Graph DB driver
+neo4j>=5.14
+
+# Data wrangling
+pandas>=2.0
+
+# Distributed FP-Growth (co-purchase mining)
+pyspark>=3.5
+
+# Dashboard
+streamlit>=1.32
+plotly>=5.20
+networkx>=3.2
+
+# Only needed if you use the Mongo replica set from docker-compose.yml
+pymongo>=4.6
