@@ -73,8 +73,8 @@ def main():
             print("\nIngesting Products...")
             for chunk in pd.read_csv(PRODUCTS_CSV, encoding='latin1', chunksize=CHUNK_SIZE):
                 chunk['asin'] = chunk['asin'].astype(str)
-                chunk['cat_top2_clean'] = chunk['cat_top2_clean'].astype(object)
-                chunk['cat_top2_clean'] = chunk['cat_top2_clean'].apply(
+                chunk['cat_top2'] = chunk['cat_top2'].astype(object)
+                chunk['cat_top2'] = chunk['cat_top2'].apply(
                     lambda x: None if pd.isna(x) or str(x).strip().lower() in ('', 'nan', 'none') else x
                 )
 
