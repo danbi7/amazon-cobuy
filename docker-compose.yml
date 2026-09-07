@@ -41,9 +41,11 @@ services:
       - "7474:7474"
     environment:
       NEO4J_AUTH: "neo4j/neo4jpassword"
-      NEO4J_dbms_memory_pagecache_size: "1G"
-      NEO4J_dbms_memory_heap_initial__size: "1G"
-      NEO4J_dbms_memory_heap_max__size: "1G"
+      NEO4J_dbms_memory_pagecache_size: "2G"
+      NEO4J_dbms_memory_heap_initial__size: "2G"
+      NEO4J_dbms_memory_heap_max__size: "4G"
+      NEO4J_dbms_memory_transaction_total_max: "3G"
+      NEO4J_dbms_memory_transaction_max: "1G"
     networks:
       - cluster_net
     volumes:
